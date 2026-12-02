@@ -22,9 +22,13 @@ export default defineEventHandler(async (event) => {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: { id, clientTxId }
     })
-  } catch {
+  } catch (err: any) {
+    // Registrar la respuesta real de PayPhone para poder diagnosticar en los logs de Netlify
+    console.error('[payphone] Error al confirmar', { id, clientTxId, status: err?.statusCode, data: err?.data ?? err?.message })
     throw createError({ statusCode: 502, statusMessage: 'No se pudo verificar el pago con PayPhone' })
   }
+
+  console.log('[payphone] Confirmación', { id, clientTxId, statusCode: tx?.statusCode, transactionStatus: tx?.transactionStatus, message: tx?.message })
 
   // statusCode: 3 = Aprobada, 2 = Cancelada
   const approved = tx?.transactionStatus === 'Approved' || tx?.statusCode === 3

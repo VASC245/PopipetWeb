@@ -39,6 +39,18 @@
         </a>
       </template>
 
+      <template v-else-if="state === 'unverified'">
+        <h1>No pudimos verificar su pago</h1>
+        <p>
+          Hubo un problema de conexión al confirmar su transacción. <b>No vuelva a pagar todavía.</b>
+          Si ve un cargo en su tarjeta, escríbanos por WhatsApp con este código y lo resolvemos de inmediato:
+        </p>
+        <p><b>{{ clientTxIdShown }}</b></p>
+        <a class="btn btn-primary" :href="waLinkUnverified" target="_blank" rel="noopener">
+          Escribir por WhatsApp
+        </a>
+      </template>
+
       <template v-else-if="state === 'failed'">
         <h1>El pago no se completó</h1>
         <p>
@@ -77,7 +89,9 @@ type ConfirmResult = {
 
 const route = useRoute()
 const { clear } = useCart()
-const state = ref<'loading' | 'approved' | 'failed' | 'invalid'>('loading')
+const state = ref<'loading' | 'approved' | 'failed' | 'unverified' | 'invalid'>('loading')
+const clientTxIdShown = ref('')
+const txIdShown = ref('')
 const result = ref<ConfirmResult | null>(null)
 
 const waLink = computed(() => {
@@ -88,27 +102,50 @@ const waLink = computed(() => {
   return `https://wa.me/${WHATSAPP}?text=${msg}`
 })
 
+const waLinkUnverified = computed(() => {
+  const msg = encodeURIComponent(
+    `Hola, intenté pagar mi pedido de Popipet Ecoarena con tarjeta y la página no pudo verificar el pago. Código: ${clientTxIdShown.value} (transacción ${txIdShown.value}).`
+  )
+  return `https://wa.me/${WHATSAPP}?text=${msg}`
+})
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
 onMounted(async () => {
-  const id = Number(route.query.id)
-  const clientTxId = String(route.query.clientTransactionId || '')
+  // Leer de window.location y NO de route.query: esta página está prerenderizada
+  // y durante la hidratación Nuxt usa la ruta prerenderizada (sin query string),
+  // así que route.query llega vacío en onMounted y el pago nunca se confirmaba.
+  const params = new URLSearchParams(window.location.search)
+  const id = Number(params.get('id') ?? route.query.id)
+  const clientTxId = String(params.get('clientTransactionId') ?? route.query.clientTransactionId ?? '')
   if (!id || !clientTxId) {
     state.value = 'invalid'
     return
   }
-  try {
-    result.value = await $fetch<ConfirmResult>('/api/payphone/confirm', {
-      method: 'POST',
-      body: { id, clientTxId }
-    })
-    if (result.value.approved) {
-      clear()
-      state.value = 'approved'
-    } else {
-      state.value = 'failed'
+  clientTxIdShown.value = clientTxId
+  txIdShown.value = String(id)
+  // PayPhone reversa el pago si no se confirma en 5 minutos: reintentar ante
+  // errores de red/servidor en lugar de rendirse al primer fallo.
+  const delays = [0, 2000, 4000, 8000, 15000]
+  for (const d of delays) {
+    if (d) await sleep(d)
+    try {
+      result.value = await $fetch<ConfirmResult>('/api/payphone/confirm', {
+        method: 'POST',
+        body: { id, clientTxId }
+      })
+      if (result.value.approved) {
+        clear()
+        state.value = 'approved'
+      } else {
+        state.value = 'failed'
+      }
+      return
+    } catch (err) {
+      console.error('[payphone] Falló la confirmación, reintentando…', err)
     }
-  } catch {
-    state.value = 'failed'
   }
+  state.value = 'unverified'
 })
 </script>
 

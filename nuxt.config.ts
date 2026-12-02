@@ -41,6 +41,12 @@ export default defineNuxtConfig({
   content: {
     highlight: false
   },
+  // /pago/respuesta NO se prerenderiza: en páginas prerenderizadas Nuxt hidrata con
+  // la ruta sin query string, y se perdían id/clientTransactionId de PayPhone
+  // (el pago nunca se confirmaba y PayPhone lo reversaba a los 5 min).
+  routeRules: {
+    '/pago/**': { prerender: false }
+  },
   nitro: {
     prerender: {
       crawlLinks: true,
@@ -49,7 +55,6 @@ export default defineNuxtConfig({
         '/blog',
         '/sitemap.xml',
         '/pagar',
-        '/pago/respuesta',
         '/arena-para-gatos-quito',
         '/arena-para-gatos-guayaquil',
         '/arena-para-gatos-cuenca',
